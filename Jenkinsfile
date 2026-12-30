@@ -2,15 +2,31 @@ pipeline {
     agent any
 
     tools {
-        // Nome configurado em Manage Jenkins > Tools
         jdk 'java-8-openjdk-amd64'
+        maven 'Maven3'
+    }
+
+    parameters {
+        choice(
+            name: 'PROJETO',
+            choices: [
+                'TODOS',
+                'ConcessionarioAuto',
+                'LoginOAuth2GestaoClientes',
+                'Microservico1ProdutorPagamentos',
+                'Microservico2ConsumidorPagamentos',
+                'SistemaECommerce',
+                'SistemaHospitalar',
+                'sistemaBancarioJMSJSFMySqlJEE7WildFly20',
+                'soap-rest-wildfly20',
+                'testeJMSJSF2MavenMySQLJDK8',
+                'testeJMSJSFMavenJDK8'
+            ],
+            description: 'Escolhe o projeto a compilar e fazer deploy (ou TODOS)'
+        )
     }
 
     environment {
-        // Ajuste para o caminho da pasta de deploy do seu servidor local:
-        // Tomcat: /opt/tomcat/webapps/
-        // WildFly: /opt/wildfly/standalone/deployments/
-        // GlassFish/Payara: /opt/glassfish5/glassfish/domains/domain1/autodeploy/
         DEPLOY_DIR = '/home/rui/MyJava/programas/Server/wildfly-20.0.1.Final/standalone/deployments'
     }
 
@@ -18,19 +34,21 @@ pipeline {
         stage('Preparar Ambiente') {
             steps {
                 sh 'java -version'
-                sh 'chmod +x mvnw'
+                sh 'mvn -version'
             }
         }
         stage('Build') {
             steps {
-                echo 'A compilar o projeto JEE 8...'
-                sh './mvnw clean compile'
+                script {
+                    executarMaven('clean compile')
+                }
             }
         }
         stage('Testes') {
             steps {
-                echo 'A executar testes unitários...'
-                sh './mvnw test'
+                script {
+                    executarMaven('test')
+                }
             }
             post {
                 always {
@@ -38,24 +56,64 @@ pipeline {
                 }
             }
         }
-        stage('Empacotar (WAR)') {
+        stage('Empacotar (WAR/JAR)') {
             steps {
-                echo 'A gerar o ficheiro .war...'
-                sh './mvnw package -DskipTests'
+                script {
+                    executarMaven('package -DskipTests')
+                }
             }
         }
         stage('Deploy Local') {
             steps {
-                echo "A copiar o .war para ${DEPLOY_DIR}..."
-                sh "cp target/*.war ${DEPLOY_DIR}/"
+                script {
+                    def pastas = (params.PROJETO == 'TODOS') ? obterTodosProjetos() : [params.PROJETO]
+                    for (pasta in pastas) {
+                        sh """
+                            if ls ${pasta}/target/*.war 1> /dev/null 2>&1; then
+                                echo "A copiar .war de ${pasta} para ${DEPLOY_DIR}..."
+                                cp ${pasta}/target/*.war ${DEPLOY_DIR}/
+                            else
+                                echo "Aviso: Nenhum ficheiro .war encontrado em ${pasta}/target/ (pode ser um projeto .jar)"
+                            fi
+                        """
+                    }
+                }
             }
         }
     }
 
     post {
         success {
-            // Guarda uma cópia do .war no próprio histórico do Jenkins
-            archiveArtifacts artifacts: 'target/*.war', fingerprint: true
+            archiveArtifacts artifacts: '**/target/*.war, **/target/*.jar', allowEmptyArchive: true, fingerprint: true
+        }
+    }
+}
+
+def obterTodosProjetos() {
+    return [
+        'ConcessionarioAuto',
+        'LoginOAuth2GestaoClientes',
+        'Microservico1ProdutorPagamentos',
+        'Microservico2ConsumidorPagamentos',
+        'SistemaECommerce',
+        'SistemaHospitalar',
+        'sistemaBancarioJMSJSFMySqlJEE7WildFly20',
+        'soap-rest-wildfly20',
+        'testeJMSJSF2MavenMySQLJDK8',
+        'testeJMSJSFMavenJDK8'
+    ]
+}
+
+def executarMaven(String comando) {
+    def pastas = (params.PROJETO == 'TODOS') ? obterTodosProjetos() : [params.PROJETO]
+    for (pasta in pastas) {
+        if (fileExists("${pasta}/pom.xml")) {
+            echo ">>> A executar 'mvn ${comando}' no projeto: ${pasta}"
+            dir(pasta) {
+                sh "mvn ${comando}"
+            }
+        } else {
+            echo ">>> A ignorar ${pasta} (não tem pom.xml na raiz da pasta)"
         }
     }
 }
