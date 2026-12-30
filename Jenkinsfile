@@ -3,7 +3,7 @@ pipeline {
 
     tools {
         // Nome configurado em Manage Jenkins > Tools
-        jdk 'JDK8'
+        jdk 'java-8-openjdk-amd64'
     }
 
     environment {
